@@ -279,7 +279,7 @@ struct RoughCutAnalysisStore {
         // A folder's modification time moves whenever a sidecar is saved into an older run.
         // Folders not named that way (a copy made in Finder) come after every real run.
         .sorted { left, right in
-            let isRun = { (url: URL) in url.lastPathComponent.range(of: #"^\d{8}-\d{6}-"#, options: .regularExpression) != nil }
+            let isRun = { (url: URL) in url.lastPathComponent.range(of: #"^\d{8}-\d{6}-[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil }
             if isRun(left) != isRun(right) { return isRun(left) }
             return left.lastPathComponent > right.lastPathComponent
         }

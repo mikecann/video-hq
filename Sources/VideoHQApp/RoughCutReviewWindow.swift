@@ -152,6 +152,16 @@ final class RoughCutReviewModel: ObservableObject {
         joinSuggestions.filter { $0.decision == .rejected }.count
     }
 
+    /// For a window brought back for this project: recordings may have been added or removed
+    /// in Finder meanwhile. Left alone while a job runs, as its selection is in use.
+    func refreshSourcesIfIdle() {
+        guard !isWorking else { return }
+        let selectionGone = selectedVideoURL.map { selected in
+            !((try? sourceLibrary.videos()) ?? []).contains { $0.standardizedFileURL == selected.standardizedFileURL }
+        } ?? true
+        reloadSourceVideos(selectFirst: selectionGone)
+    }
+
     func reloadSourceVideos(selectFirst: Bool = false) {
         do {
             sourceVideos = try sourceLibrary.videos()
@@ -1241,8 +1251,7 @@ final class RoughCutWindowController: NSObject, NSWindowDelegate {
         // Same project: bring the window back rather than build a second model. The old one's
         // analysis or suggestions would keep running unseen and later save over newer edits.
         if let model, model.project.id == project.id, let window {
-            // Recordings may have been added in Finder while the window was closed.
-            model.reloadSourceVideos()
+            model.refreshSourcesIfIdle()
             startMonitoringKeyboard()
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
@@ -1251,7 +1260,7 @@ final class RoughCutWindowController: NSObject, NSWindowDelegate {
         model?.stopPlayback()
         let model: RoughCutReviewModel
         if let existing = models[project.id] {
-            existing.reloadSourceVideos()
+            existing.refreshSourcesIfIdle()
             model = existing
         } else {
             model = RoughCutReviewModel(
