@@ -19,7 +19,7 @@ case "${1:-open}" in
     open "$APP_DIR"
     ;;
   install|build)
-    exec bash "$SCRIPT_DIR/setup_mac.sh"
+    exec bash "$SCRIPT_DIR/setup_mac.sh" "${@:2}"
     ;;
   *)
     echo "Usage: video-hq [open|start|install|build]" >&2

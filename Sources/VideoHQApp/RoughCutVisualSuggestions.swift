@@ -118,7 +118,7 @@ struct CodexVisualSuggestionRunner {
         targetGroupIDs: Set<String>,
         workingDirectoryURL: URL
     ) throws -> [String: RoughCutVisualPlan] {
-        guard let executableURL = executableURL() else {
+        guard let executableURL = CodexCLI.executableURL(environment: environment, fileManager: fileManager) else {
             throw CodexVisualSuggestionError.executableMissing
         }
 
@@ -153,13 +153,11 @@ struct CodexVisualSuggestionRunner {
         process.standardInput = inputPipe
         process.standardOutput = outputPipe
         process.standardError = outputPipe
-        process.environment = environment
+        process.environment = CodexCLI.environment(for: executableURL, base: environment)
 
+        let request = try Self.requestData(clips: clips)
         try process.run()
-        try inputPipe.fileHandleForWriting.write(
-            contentsOf: Self.requestData(clips: clips)
-        )
-        try inputPipe.fileHandleForWriting.close()
+        CodexCLI.send(request, to: inputPipe)
         let processOutput = outputPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
@@ -193,16 +191,6 @@ struct CodexVisualSuggestionRunner {
         }
     }
 
-    private func executableURL() -> URL? {
-        let home = fileManager.homeDirectoryForCurrentUser
-        let candidates = [
-            environment["VIDEO_HQ_CODEX_CLI"].map(URL.init(fileURLWithPath:)),
-            home.appendingPathComponent(".local/bin/codex"),
-            URL(fileURLWithPath: "/opt/homebrew/bin/codex"),
-            URL(fileURLWithPath: "/usr/local/bin/codex"),
-        ].compactMap { $0 }
-        return candidates.first { fileManager.isExecutableFile(atPath: $0.path) }
-    }
 
     static let prompt = """
     You are planning the visuals for a conversational spoken-to-camera technical video.

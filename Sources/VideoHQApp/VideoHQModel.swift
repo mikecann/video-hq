@@ -450,8 +450,12 @@ final class VideoHQModel: ObservableObject {
                     pageID: pageID,
                     into: project.directoryURL
                 )
-                try loadProjectScript(from: result.scriptURL)
-                try reloadProjectMetadata()
+                // Only show it if that project is still the selected one: the menu stays
+                // usable while this runs, and the next Sync would use the shown page id.
+                if selectedProject?.directoryURL == project.directoryURL {
+                    try loadProjectScript(from: result.scriptURL)
+                    try reloadProjectMetadata()
+                }
                 if result.wasTruncated {
                     statusMessage = "\(isSync ? "Synced" : "Downloaded") script.md, but Notion reported truncated content."
                 } else {
@@ -602,7 +606,8 @@ final class VideoHQModel: ObservableObject {
                 let result = try await Task.detached(priority: .userInitiated) {
                     try VideoTranscriber(executableURL: executableURL).transcribe(videoURL: videoURL)
                 }.value
-                transcript = result
+                // The file is saved beside its own video; only show it if that video is still open.
+                if self.videoURL == videoURL { transcript = result }
                 statusMessage = "Transcript saved as \(VideoSidecars.transcriptURL(for: videoURL).lastPathComponent)."
             } catch {
                 errorMessage = error.localizedDescription
@@ -625,9 +630,10 @@ final class VideoHQModel: ObservableObject {
                 if transcript.isEmpty {
                     statusMessage = "No transcript found. Transcribing first..."
                     let executableURL = configuration.transcribeExecutableURL
-                    transcript = try await Task.detached(priority: .userInitiated) {
+                    let fresh = try await Task.detached(priority: .userInitiated) {
                         try VideoTranscriber(executableURL: executableURL).transcribe(videoURL: videoURL)
                     }.value
+                    if self.videoURL == videoURL { transcript = fresh }
                 }
 
                 guard let apiKey = configuration.openRouterAPIKey else {
@@ -635,9 +641,10 @@ final class VideoHQModel: ObservableObject {
                 }
 
                 statusMessage = "Generating the video description..."
-                description = try await VideoDescriptionWorkflow(
+                let generated = try await VideoDescriptionWorkflow(
                     generator: OpenRouterDescriptionGenerator(apiKey: apiKey)
                 ).generate(for: videoURL)
+                if self.videoURL == videoURL { description = generated }
                 statusMessage = "Description saved as \(VideoSidecars.descriptionURL(for: videoURL).lastPathComponent)."
             } catch {
                 errorMessage = error.localizedDescription

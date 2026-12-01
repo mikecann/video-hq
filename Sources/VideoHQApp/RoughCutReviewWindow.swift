@@ -254,6 +254,11 @@ final class RoughCutReviewModel: ObservableObject {
 
     func analyze() {
         guard canAnalyze, let sourceVideoURL = selectedVideoURL else { return }
+        guard codexAnalysisRunner.isAvailable else {
+            errorMessage = CodexRoughCutAnalysisError.executableMissing.errorDescription
+            statusMessage = "Rough-cut analysis failed."
+            return
+        }
         discardJoinReviewPlayback()
         isAnalyzing = true
         errorMessage = nil
@@ -886,7 +891,9 @@ final class RoughCutReviewModel: ObservableObject {
                     analysisDirectoryURL: directoryURL
                 ).save(updated)
                 process = updated
-                if let focusedGroupID,
+                // Leave a detail typed while Codex ran alone; it isn't saved yet.
+                if !isEditorVisualDirty,
+                   let focusedGroupID,
                    let focused = updated.groups.first(where: {
                        $0.id == focusedGroupID
                    }) {
@@ -1228,6 +1235,14 @@ final class RoughCutWindowController: NSObject, NSWindowDelegate {
     private var keyDownMonitor: Any?
 
     func show(project: VideoProject, configuration: VideoHQConfiguration) {
+        // Same project: bring the window back rather than build a second model. The old one's
+        // analysis or suggestions would keep running unseen and later save over newer edits.
+        if let model, model.project.id == project.id, let window {
+            startMonitoringKeyboard()
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            return
+        }
         model?.stopPlayback()
         let model = RoughCutReviewModel(
             project: project,
@@ -1456,7 +1471,7 @@ private struct RoughCutReviewView: View {
     private var sourceSelection: Binding<URL?> {
         Binding(
             get: { model.selectedVideoURL },
-            set: { if let url = $0 { model.selectVideo(url) } }
+            set: { if let url = $0 { _ = persistEditorDraftIfNeeded(); model.selectVideo(url) } }
         )
     }
 
@@ -2185,6 +2200,8 @@ private struct RoughCutPlayerWorkspace: View {
                             : "Suggest \(model.unplannedVisualCount) remaining",
                         systemImage: "wand.and.stars"
                     ) {
+                        // Save a typed but unapplied visual detail first; the results refresh the editor.
+                        _ = persistEditorDraftIfNeeded()
                         model.suggestRemainingVisuals()
                     }
                     .disabled(!model.canSuggestVisuals)
