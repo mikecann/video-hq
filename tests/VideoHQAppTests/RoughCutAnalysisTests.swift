@@ -419,6 +419,9 @@ final class RoughCutAnalysisTests: XCTestCase {
             try samplePlanData(filename: "camera.mp4").write(
                 to: output.appendingPathComponent("rough-cut-plan.json")
             )
+            try Data("{\"schema_version\":1,\"segments\":[]}".utf8).write(
+                to: output.appendingPathComponent("transcript.json")
+            )
             _ = try store.recordCompletedRun(at: output, sourceVideoURL: source)
             runs.append(output)
         }

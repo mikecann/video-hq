@@ -184,13 +184,13 @@ touch "$APP_DIR"
 if [[ -x "$LSREGISTER" ]]; then
   "$LSREGISTER" -f "$APP_DIR"
 fi
-/usr/bin/mdimport "$APP_DIR"
+/usr/bin/mdimport "$APP_DIR" || true
 
 SPOTLIGHT_READY=0
 # Up to 10 s: on a busy Mac Spotlight can take a few seconds to index the new bundle.
 for _ in $(seq 1 50); do
-  ARCHITECTURES="$(mdls -raw -name kMDItemExecutableArchitectures "$APP_DIR")"
-  SPOTLIGHT_MATCHES="$(mdfind 'kMDItemCFBundleIdentifier == "com.mikerosoft.video-hq"')"
+  ARCHITECTURES="$(mdls -raw -name kMDItemExecutableArchitectures "$APP_DIR" || true)"
+  SPOTLIGHT_MATCHES="$(mdfind 'kMDItemCFBundleIdentifier == "com.mikerosoft.video-hq"' || true)"
   if [[ "$ARCHITECTURES" == *arm64* && "$SPOTLIGHT_MATCHES" == *"$APP_DIR"* ]]; then
     SPOTLIGHT_READY=1
     break

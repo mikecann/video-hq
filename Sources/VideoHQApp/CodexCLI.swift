@@ -5,9 +5,13 @@ import Foundation
 enum CodexCLI {
     /// Apps opened from Finder or `open` get a minimal PATH, and npm installs Codex as a
     /// `#!/usr/bin/env node` script, often under nvm. Look there too, newest Node first.
-    static func executableURL(environment: [String: String], fileManager: FileManager) -> URL? {
-        let home = fileManager.homeDirectoryForCurrentUser
-        var candidates: [URL] = environment["VIDEO_HQ_CODEX_CLI"].map { [URL(fileURLWithPath: $0)] } ?? []
+    static func executableURL(
+        environment: [String: String],
+        fileManager: FileManager,
+        home: URL? = nil
+    ) -> URL? {
+        let home = home ?? fileManager.homeDirectoryForCurrentUser
+        var candidates: [URL] = environment["VIDEO_HQ_CODEX_CLI"].flatMap { $0.isEmpty ? nil : [URL(fileURLWithPath: $0)] } ?? []
         candidates += [
             home.appendingPathComponent(".local/bin/codex"),
             URL(fileURLWithPath: "/opt/homebrew/bin/codex"),
@@ -42,5 +46,11 @@ enum CodexCLI {
         _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
         try? handle.write(contentsOf: data)
         try? handle.close()
+    }
+
+    /// The runners read Codex's output to the end on this thread, so the request goes on
+    /// another: written here, a full stdin and a full stdout pipe would wait on each other.
+    static func sendInBackground(_ data: Data, to pipe: Pipe) {
+        DispatchQueue.global(qos: .userInitiated).async { send(data, to: pipe) }
     }
 }

@@ -454,8 +454,8 @@ final class VideoHQModel: ObservableObject {
                 // usable while this runs, and the next Sync would use the shown page id.
                 if selectedProject?.directoryURL == project.directoryURL {
                     try loadProjectScript(from: result.scriptURL)
-                    try reloadProjectMetadata()
                 }
+                try reloadProjectMetadata()
                 if result.wasTruncated {
                     statusMessage = "\(isSync ? "Synced" : "Downloaded") script.md, but Notion reported truncated content."
                 } else {

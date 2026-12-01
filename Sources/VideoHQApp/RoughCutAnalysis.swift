@@ -277,7 +277,12 @@ struct RoughCutAnalysisStore {
         .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
         // Run folders start with their UTC creation time (yyyyMMdd-HHmmss), so newest by name.
         // A folder's modification time moves whenever a sidecar is saved into an older run.
-        .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        // Folders not named that way (a copy made in Finder) come after every real run.
+        .sorted { left, right in
+            let isRun = { (url: URL) in url.lastPathComponent.range(of: #"^\d{8}-\d{6}-"#, options: .regularExpression) != nil }
+            if isRun(left) != isRun(right) { return isRun(left) }
+            return left.lastPathComponent > right.lastPathComponent
+        }
 
         for directory in directories {
             if let analysis = try? loadAnalysis(at: directory, sourceVideoURL: sourceVideoURL) {
@@ -573,7 +578,7 @@ struct CodexRoughCutAnalysisRunner {
         process.environment = CodexCLI.environment(for: executableURL, base: environment)
 
         try process.run()
-        CodexCLI.send(processInput, to: inputPipe)
+        CodexCLI.sendInBackground(processInput, to: inputPipe)
         let processOutput = outputPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 

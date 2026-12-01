@@ -647,7 +647,7 @@ struct CodexJoinSuggestionRunner {
         process.environment = CodexCLI.environment(for: executableURL, base: environment)
 
         try process.run()
-        CodexCLI.send(input, to: inputPipe)
+        CodexCLI.sendInBackground(input, to: inputPipe)
         let processOutput = outputPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 

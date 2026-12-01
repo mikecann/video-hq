@@ -157,7 +157,7 @@ struct CodexVisualSuggestionRunner {
 
         let request = try Self.requestData(clips: clips)
         try process.run()
-        CodexCLI.send(request, to: inputPipe)
+        CodexCLI.sendInBackground(request, to: inputPipe)
         let processOutput = outputPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 

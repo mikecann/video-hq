@@ -11,8 +11,20 @@ final class CodexCLITests: XCTestCase {
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: codex)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: codex.path)
 
+        for fixed in ["/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
+        where FileManager.default.isExecutableFile(atPath: fixed) {
+            throw XCTSkip("\(fixed) is installed here, and it's checked before PATH")
+        }
         // Some installs (nvm, npm prefixes) are only reachable through PATH.
-        XCTAssertNotNil(CodexCLI.executableURL(environment: ["PATH": folder.path], fileManager: .default))
+        XCTAssertEqual(
+            CodexCLI.executableURL(environment: ["PATH": folder.path], fileManager: .default, home: folder)?.path,
+            codex.path
+        )
+        // An empty override isn't the current directory.
+        XCTAssertEqual(
+            CodexCLI.executableURL(environment: ["PATH": folder.path, "VIDEO_HQ_CODEX_CLI": ""], fileManager: .default, home: folder)?.path,
+            codex.path
+        )
     }
 
     func testRunsCodexWithItsOwnFolderFirstOnPath() {

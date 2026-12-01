@@ -1232,22 +1232,34 @@ final class RoughCutReviewModel: ObservableObject {
 final class RoughCutWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var model: RoughCutReviewModel?
+    // One model per project for the app's life: a replaced model's analysis or suggestions
+    // would keep running unseen and later save a stale copy over newer edits (A, B, then A).
+    private var models: [URL: RoughCutReviewModel] = [:]
     private var keyDownMonitor: Any?
 
     func show(project: VideoProject, configuration: VideoHQConfiguration) {
         // Same project: bring the window back rather than build a second model. The old one's
         // analysis or suggestions would keep running unseen and later save over newer edits.
         if let model, model.project.id == project.id, let window {
+            // Recordings may have been added in Finder while the window was closed.
+            model.reloadSourceVideos()
             startMonitoringKeyboard()
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
             return
         }
         model?.stopPlayback()
-        let model = RoughCutReviewModel(
-            project: project,
-            configuration: configuration
-        )
+        let model: RoughCutReviewModel
+        if let existing = models[project.id] {
+            existing.reloadSourceVideos()
+            model = existing
+        } else {
+            model = RoughCutReviewModel(
+                project: project,
+                configuration: configuration
+            )
+            models[project.id] = model
+        }
         let window = window ?? makeWindow()
         window.title = "Rough Cut Process - \(project.name)"
         window.contentView = NSHostingView(rootView: RoughCutReviewView(model: model))
@@ -1471,7 +1483,7 @@ private struct RoughCutReviewView: View {
     private var sourceSelection: Binding<URL?> {
         Binding(
             get: { model.selectedVideoURL },
-            set: { if let url = $0 { _ = persistEditorDraftIfNeeded(); model.selectVideo(url) } }
+            set: { if let url = $0 { model.selectVideo(url) } }
         )
     }
 
