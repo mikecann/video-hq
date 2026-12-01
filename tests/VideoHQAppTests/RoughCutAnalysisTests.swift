@@ -396,6 +396,48 @@ final class RoughCutAnalysisTests: XCTestCase {
         XCTAssertThrowsError(try library.importVideo(at: external))
     }
 
+    func testLatestAnalysisIsTheNewestRunEvenAfterAnOlderRunIsWrittenTo() throws {
+        let root = temporaryDirectory()
+        let project = root.appendingPathComponent("project", isDirectory: true)
+        let source = project.appendingPathComponent("source/camera.mp4")
+        try FileManager.default.createDirectory(
+            at: source.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data("original video".utf8).write(to: source)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let store = RoughCutAnalysisStore(projectDirectoryURL: project)
+        var runs: [URL] = []
+        for (offset, name) in [(0.0, "older"), (3_600.0, "newer")] {
+            let output = try store.newRunDirectoryURL(
+                for: source,
+                now: Date(timeIntervalSince1970: 1_700_000_000 + offset),
+                identifier: name
+            )
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            try samplePlanData(filename: "camera.mp4").write(
+                to: output.appendingPathComponent("rough-cut-plan.json")
+            )
+            try Data("{\"schema_version\":1,\"segments\":[]}".utf8).write(
+                to: output.appendingPathComponent("transcript.json")
+            )
+            _ = try store.recordCompletedRun(at: output, sourceVideoURL: source)
+            runs.append(output)
+        }
+        // A sidecar saved into the older run later bumps its folder's modification time.
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(60)],
+            ofItemAtPath: runs[0].path
+        )
+
+        let latest = try XCTUnwrap(store.latestAnalysis(for: source))
+        XCTAssertEqual(
+            latest.directoryURL.resolvingSymlinksInPath(),
+            runs[1].resolvingSymlinksInPath()
+        )
+    }
+
     func testAnalysisStoreReusesACompletedPlannerTranscriptForAnUnchangedSource() throws {
         let root = temporaryDirectory()
         let project = root.appendingPathComponent("project", isDirectory: true)

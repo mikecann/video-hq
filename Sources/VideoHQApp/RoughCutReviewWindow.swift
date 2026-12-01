@@ -152,6 +152,16 @@ final class RoughCutReviewModel: ObservableObject {
         joinSuggestions.filter { $0.decision == .rejected }.count
     }
 
+    /// For a window brought back for this project: recordings may have been added or removed
+    /// in Finder meanwhile. Left alone while a job runs, as its selection is in use.
+    func refreshSourcesIfIdle() {
+        guard !isWorking else { return }
+        let selectionGone = selectedVideoURL.map { selected in
+            !((try? sourceLibrary.videos()) ?? []).contains { $0.standardizedFileURL == selected.standardizedFileURL }
+        } ?? true
+        reloadSourceVideos(selectFirst: selectionGone)
+    }
+
     func reloadSourceVideos(selectFirst: Bool = false) {
         do {
             sourceVideos = try sourceLibrary.videos()
@@ -254,6 +264,11 @@ final class RoughCutReviewModel: ObservableObject {
 
     func analyze() {
         guard canAnalyze, let sourceVideoURL = selectedVideoURL else { return }
+        guard codexAnalysisRunner.isAvailable else {
+            errorMessage = CodexRoughCutAnalysisError.executableMissing.errorDescription
+            statusMessage = "Rough-cut analysis failed."
+            return
+        }
         discardJoinReviewPlayback()
         isAnalyzing = true
         errorMessage = nil
@@ -886,7 +901,9 @@ final class RoughCutReviewModel: ObservableObject {
                     analysisDirectoryURL: directoryURL
                 ).save(updated)
                 process = updated
-                if let focusedGroupID,
+                // Leave a detail typed while Codex ran alone; it isn't saved yet.
+                if !isEditorVisualDirty,
+                   let focusedGroupID,
                    let focused = updated.groups.first(where: {
                        $0.id == focusedGroupID
                    }) {
@@ -1225,14 +1242,33 @@ final class RoughCutReviewModel: ObservableObject {
 final class RoughCutWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var model: RoughCutReviewModel?
+    // One model per project for the app's life: a replaced model's analysis or suggestions
+    // would keep running unseen and later save a stale copy over newer edits (A, B, then A).
+    private var models: [URL: RoughCutReviewModel] = [:]
     private var keyDownMonitor: Any?
 
     func show(project: VideoProject, configuration: VideoHQConfiguration) {
+        // Same project: bring the window back rather than build a second model. The old one's
+        // analysis or suggestions would keep running unseen and later save over newer edits.
+        if let model, model.project.id == project.id, let window {
+            model.refreshSourcesIfIdle()
+            startMonitoringKeyboard()
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            return
+        }
         model?.stopPlayback()
-        let model = RoughCutReviewModel(
-            project: project,
-            configuration: configuration
-        )
+        let model: RoughCutReviewModel
+        if let existing = models[project.id] {
+            existing.refreshSourcesIfIdle()
+            model = existing
+        } else {
+            model = RoughCutReviewModel(
+                project: project,
+                configuration: configuration
+            )
+            models[project.id] = model
+        }
         let window = window ?? makeWindow()
         window.title = "Rough Cut Process - \(project.name)"
         window.contentView = NSHostingView(rootView: RoughCutReviewView(model: model))
@@ -2185,6 +2221,8 @@ private struct RoughCutPlayerWorkspace: View {
                             : "Suggest \(model.unplannedVisualCount) remaining",
                         systemImage: "wand.and.stars"
                     ) {
+                        // Save a typed but unapplied visual detail first; the results refresh the editor.
+                        _ = persistEditorDraftIfNeeded()
                         model.suggestRemainingVisuals()
                     }
                     .disabled(!model.canSuggestVisuals)

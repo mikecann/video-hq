@@ -275,10 +275,13 @@ struct RoughCutAnalysisStore {
             options: [.skipsHiddenFiles]
         )
         .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+        // Run folders start with their UTC creation time (yyyyMMdd-HHmmss), so newest by name.
+        // A folder's modification time moves whenever a sidecar is saved into an older run.
+        // Folders not named that way (a copy made in Finder) come after every real run.
         .sorted { left, right in
-            let leftDate = try? left.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            let rightDate = try? right.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            return (leftDate ?? .distantPast) > (rightDate ?? .distantPast)
+            let isRun = { (url: URL) in url.lastPathComponent.range(of: #"^\d{8}-\d{6}-[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil }
+            if isRun(left) != isRun(right) { return isRun(left) }
+            return left.lastPathComponent > right.lastPathComponent
         }
 
         for directory in directories {
@@ -524,6 +527,11 @@ struct CodexRoughCutAnalysisRunner {
         ]
     }
 
+    /// Checked before the slow transcription, which a missing Codex would otherwise waste.
+    var isAvailable: Bool {
+        CodexCLI.executableURL(environment: environment, fileManager: fileManager) != nil
+    }
+
     func run(
         inputURL: URL,
         transcriptURL: URL,
@@ -531,7 +539,7 @@ struct CodexRoughCutAnalysisRunner {
         outputPlanURL: URL,
         workingDirectoryURL: URL
     ) throws -> CodexRoughCutAnalysisResult {
-        guard let executableURL = executableURL() else {
+        guard let executableURL = CodexCLI.executableURL(environment: environment, fileManager: fileManager) else {
             throw CodexRoughCutAnalysisError.executableMissing
         }
 
@@ -567,11 +575,10 @@ struct CodexRoughCutAnalysisRunner {
         process.standardInput = inputPipe
         process.standardOutput = outputPipe
         process.standardError = outputPipe
-        process.environment = environment
+        process.environment = CodexCLI.environment(for: executableURL, base: environment)
 
         try process.run()
-        try inputPipe.fileHandleForWriting.write(contentsOf: processInput)
-        try inputPipe.fileHandleForWriting.close()
+        CodexCLI.sendInBackground(processInput, to: inputPipe)
         let processOutput = outputPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
@@ -768,16 +775,6 @@ struct CodexRoughCutAnalysisRunner {
         )
     }
 
-    private func executableURL() -> URL? {
-        let home = fileManager.homeDirectoryForCurrentUser
-        let candidates = [
-            environment["VIDEO_HQ_CODEX_CLI"].map(URL.init(fileURLWithPath:)),
-            home.appendingPathComponent(".local/bin/codex"),
-            URL(fileURLWithPath: "/opt/homebrew/bin/codex"),
-            URL(fileURLWithPath: "/usr/local/bin/codex"),
-        ].compactMap { $0 }
-        return candidates.first { fileManager.isExecutableFile(atPath: $0.path) }
-    }
 
     private static let prompt = """
     You are the editorial reviewer for Step 1 of a spoken-to-camera rough-cut process.

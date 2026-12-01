@@ -184,12 +184,13 @@ touch "$APP_DIR"
 if [[ -x "$LSREGISTER" ]]; then
   "$LSREGISTER" -f "$APP_DIR"
 fi
-/usr/bin/mdimport "$APP_DIR"
+/usr/bin/mdimport "$APP_DIR" || true
 
 SPOTLIGHT_READY=0
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  ARCHITECTURES="$(mdls -raw -name kMDItemExecutableArchitectures "$APP_DIR")"
-  SPOTLIGHT_MATCHES="$(mdfind 'kMDItemCFBundleIdentifier == "com.mikerosoft.video-hq"')"
+# Up to 10 s: on a busy Mac Spotlight can take a few seconds to index the new bundle.
+for _ in $(seq 1 50); do
+  ARCHITECTURES="$(mdls -raw -name kMDItemExecutableArchitectures "$APP_DIR" || true)"
+  SPOTLIGHT_MATCHES="$(mdfind 'kMDItemCFBundleIdentifier == "com.mikerosoft.video-hq"' || true)"
   if [[ "$ARCHITECTURES" == *arm64* && "$SPOTLIGHT_MATCHES" == *"$APP_DIR"* ]]; then
     SPOTLIGHT_READY=1
     break
@@ -198,8 +199,8 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 if [[ "$SPOTLIGHT_READY" -ne 1 ]]; then
-  echo "ERROR: macOS did not index Video HQ as a Spotlight application." >&2
-  exit 1
+  # The app is installed and works; only Spotlight search is behind (or indexing is off).
+  echo "WARNING: Spotlight hasn't indexed Video HQ yet, so it may not show in Spotlight search for a while." >&2
 fi
 
 echo "Installed: $APP_DIR"

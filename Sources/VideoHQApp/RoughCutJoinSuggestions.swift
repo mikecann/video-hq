@@ -613,7 +613,7 @@ struct CodexJoinSuggestionRunner {
         acceptedRegionIDs: [String],
         workingDirectoryURL: URL
     ) throws -> [RoughCutJoinSuggestion] {
-        guard let executableURL = executableURL() else {
+        guard let executableURL = CodexCLI.executableURL(environment: environment, fileManager: fileManager) else {
             throw CodexJoinSuggestionError.executableMissing
         }
 
@@ -644,11 +644,10 @@ struct CodexJoinSuggestionRunner {
         process.standardInput = inputPipe
         process.standardOutput = outputPipe
         process.standardError = outputPipe
-        process.environment = environment
+        process.environment = CodexCLI.environment(for: executableURL, base: environment)
 
         try process.run()
-        try inputPipe.fileHandleForWriting.write(contentsOf: input)
-        try inputPipe.fileHandleForWriting.close()
+        CodexCLI.sendInBackground(input, to: inputPipe)
         let processOutput = outputPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
@@ -677,16 +676,6 @@ struct CodexJoinSuggestionRunner {
         }
     }
 
-    private func executableURL() -> URL? {
-        let home = fileManager.homeDirectoryForCurrentUser
-        let candidates = [
-            environment["VIDEO_HQ_CODEX_CLI"].map(URL.init(fileURLWithPath:)),
-            home.appendingPathComponent(".local/bin/codex"),
-            URL(fileURLWithPath: "/opt/homebrew/bin/codex"),
-            URL(fileURLWithPath: "/usr/local/bin/codex"),
-        ].compactMap { $0 }
-        return candidates.first { fileManager.isExecutableFile(atPath: $0.path) }
-    }
 
     private static let prompt = """
     You are identifying likely edit joins in a spoken-to-camera video.
